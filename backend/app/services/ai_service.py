@@ -1,32 +1,16 @@
-from openai import AsyncOpenAI
+"""
+AI Service orchestration layer.
+Delegates to the active AI Provider (QwenAIProvider or MockAIProvider).
+Gracefully catches provider errors and falls back to MockAIProvider to ensure
+non-fatal resilience.
+"""
+import logging
+from typing import Dict, Any, Optional, List
 from app.config import settings
 from app.services.session_store import load_session, save_session
-import json
-import os
+from app.services.ai_provider import get_ai_provider, MockAIProvider
 
-
-def _get_client() -> AsyncOpenAI:
-    """
-    Return an OpenAI-compatible client for GitHub Models.
-    GitHub Models uses the standard OpenAI SDK with a custom base_url.
-    """
-    if not settings.GITHUB_TOKEN:
-        raise RuntimeError(
-            "GITHUB_TOKEN is not set. Add it to your .env file."
-        )
-    return AsyncOpenAI(
-        api_key=settings.GITHUB_TOKEN,
-        base_url=settings.GITHUB_MODELS_ENDPOINT,
-    )
-
-
-def _load_prompt(name: str) -> str:
-    """Load a system prompt from the prompts directory."""
-    prompt_path = os.path.join(
-        os.path.dirname(__file__), "..", "prompts", f"{name}.txt"
-    )
-    with open(prompt_path, "r", encoding="utf-8") as f:
-        return f.read().strip()
+logger = logging.getLogger(__name__)
 
 
 def _build_previous_answers_summary(session: dict) -> str:
@@ -54,38 +38,29 @@ def _build_previous_answers_summary(session: dict) -> str:
     return " | ".join(summaries)
 
 
-async def analyse_resume(resume_text: str, job_role: str, session_id: str) -> dict:
+async def analyse_resume(resume_text: str, job_role: str, session_id: str) -> Dict[str, Any]:
     """
-    Use gpt-4o to analyse a resume against a target job role.
-    Persists analysis result to session store.
+    Analyse a resume against a target job role.
+    Gracefully falls back to MockAIProvider on any provider failure.
     """
-    client = _get_client()
-    system_prompt = _load_prompt("analyse_resume")
-    user_message = f"Job Role: {job_role}\n\nResume:\n{resume_text}"
+    provider = get_ai_provider()
+    try:
+        result = await provider.analyse_resume(resume_text, job_role, session_id)
+    except Exception as exc:
+        logger.warning(f"Primary AI provider failed in analyse_resume: {exc}. Using Mock fallback.")
+        result = await MockAIProvider().analyse_resume(resume_text, job_role, session_id)
 
-    response = await client.chat.completions.create(
-        model=settings.GPT4O_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_message},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.3,
-    )
-
-    result = json.loads(response.choices[0].message.content)
-    result["session_id"] = session_id
-    result["job_role"] = job_role
-
-    # Persist to session store
-    save_session(session_id, {
+    # Persist or update session store
+    session = load_session(session_id) or {
         "session_id": session_id,
         "job_role": job_role,
-        "resume_analysis": result,
         "questions": [],
         "answers": [],
         "status": "active",
-    })
+    }
+    session["resume_analysis"] = result
+    session["job_role"] = job_role
+    save_session(session_id, session)
 
     return result
 
@@ -93,40 +68,41 @@ async def analyse_resume(resume_text: str, job_role: str, session_id: str) -> di
 async def generate_next_question(
     session_id: str,
     question_number: int,
-    delivery_metrics: dict | None = None,
-    preferred_category: str | None = None,
-) -> dict:
+    delivery_metrics: Optional[Dict[str, Any]] = None,
+    preferred_category: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
     """
-    Use gpt-4o-mini to generate the next interview question
-    based on the session context.
+    Generate the next interview question based on session context.
     """
     session = load_session(session_id)
     if not session:
-        return None  # Let the route handle 404
+        return None
 
-    client = _get_client()
-    system_prompt = _load_prompt("generate_questions")
+    job_role = session.get("job_role", "Candidate")
+    resume_analysis = session.get("resume_analysis")
+    previous_questions = session.get("questions", [])
 
-    context = {
-        "job_role": session.get("job_role"),
-        "resume_analysis": session.get("resume_analysis"),
-        "previous_questions": session.get("questions", []),
-        "question_number": question_number,
-        "last_delivery_metrics": delivery_metrics,
-        "preferred_category": preferred_category,
-    }
+    provider = get_ai_provider()
+    try:
+        result = await provider.generate_next_question(
+            job_role=job_role,
+            resume_analysis=resume_analysis,
+            previous_questions=previous_questions,
+            question_number=question_number,
+            delivery_metrics=delivery_metrics,
+            preferred_category=preferred_category,
+        )
+    except Exception as exc:
+        logger.warning(f"Primary AI provider failed in generate_next_question: {exc}. Using Mock fallback.")
+        result = await MockAIProvider().generate_next_question(
+            job_role=job_role,
+            resume_analysis=resume_analysis,
+            previous_questions=previous_questions,
+            question_number=question_number,
+            delivery_metrics=delivery_metrics,
+            preferred_category=preferred_category,
+        )
 
-    response = await client.chat.completions.create(
-        model=settings.GPT4O_MINI_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(context)},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.7,
-    )
-
-    result = json.loads(response.choices[0].message.content)
     result["session_id"] = session_id
     result["question_number"] = question_number
 
@@ -139,39 +115,38 @@ async def generate_next_question(
 
 async def generate_batch_questions(
     session_id: str,
-    category: str | None = None,
+    category: Optional[str] = None,
     count: int = 5,
-) -> dict:
+) -> Optional[Dict[str, Any]]:
     """
-    Generate a batch of interview questions at once for a specific category.
-    Returns a dict with 'questions' list matching BatchQuestionResponse schema.
+    Generate a batch of interview questions for a specific category or mixed track.
     """
     session = load_session(session_id)
     if not session:
         return None
 
-    client = _get_client()
-    system_prompt = _load_prompt("generate_batch_questions")
+    job_role = session.get("job_role", "Candidate")
+    resume_analysis = session.get("resume_analysis")
 
-    context = {
-        "job_role": session.get("job_role"),
-        "resume_analysis": session.get("resume_analysis"),
-        "previous_questions": session.get("questions", []),
-        "category": category,
-        "count": count,
-    }
+    provider = get_ai_provider()
+    try:
+        result = await provider.generate_batch_questions(
+            job_role=job_role,
+            resume_analysis=resume_analysis,
+            category=category,
+            count=count,
+        )
+    except Exception as exc:
+        logger.warning(f"Primary AI provider failed in generate_batch_questions: {exc}. Using Mock fallback.")
+        result = await MockAIProvider().generate_batch_questions(
+            job_role=job_role,
+            resume_analysis=resume_analysis,
+            category=category,
+            count=count,
+        )
 
-    response = await client.chat.completions.create(
-        model=settings.GPT4O_MINI_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(context)},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.7,
-    )
-
-    result = json.loads(response.choices[0].message.content)
+    result["session_id"] = session_id
+    result["category"] = category
 
     # Append all generated questions to the session
     questions_list = result.get("questions", [])
@@ -179,108 +154,53 @@ async def generate_batch_questions(
         session.setdefault("questions", []).append(q.get("question"))
     save_session(session_id, session)
 
-    return {
-        "session_id": session_id,
-        "category": category,
-        "questions": questions_list,
-    }
+    return result
 
 
 async def score_answer_with_ai(
     session_id: str,
     question: str,
     answer: str,
-    delivery_data: dict | None = None,
-) -> dict:
+    delivery_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
-    Use gpt-4o to score a candidate's answer holistically — content AND delivery together.
-
-    The AI receives:
-    - The question and answer transcript
-    - Algorithmic delivery analysis (fillers, hedging, confidence, structure)
-    - Summary of previous answers for trend comparison
-
-    This produces moment-specific, quote-based, honest feedback.
+    Score a candidate's answer holistically — content AND delivery together.
     """
-    client = _get_client()
-    system_prompt = _load_prompt("score_answer")
-
     session = load_session(session_id)
     job_role = session.get("job_role", "Unknown") if session else "Unknown"
-
-    # Build previous answers summary for trend tracking
     previous_summary = _build_previous_answers_summary(session) if session else "No previous answers."
 
-    # Build the comprehensive user message
-    user_payload = {
-        "job_role": job_role,
-        "question": question,
-        "answer": answer,
-        "delivery_data": _sanitize_delivery_for_ai(delivery_data) if delivery_data else None,
-        "previous_answers_summary": previous_summary,
-    }
-
-    response = await client.chat.completions.create(
-        model=settings.GPT4O_MODEL,  # Use gpt-4o for better analysis quality
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload)},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.2,
-    )
-
-    return json.loads(response.choices[0].message.content)
+    provider = get_ai_provider()
+    try:
+        return await provider.score_answer(
+            job_role=job_role,
+            question=question,
+            answer=answer,
+            delivery_data=delivery_data,
+            previous_summary=previous_summary,
+        )
+    except Exception as exc:
+        logger.warning(f"Primary AI provider failed in score_answer: {exc}. Using Mock fallback.")
+        return await MockAIProvider().score_answer(
+            job_role=job_role,
+            question=question,
+            answer=answer,
+            delivery_data=delivery_data,
+            previous_summary=previous_summary,
+        )
 
 
-def _sanitize_delivery_for_ai(delivery_data: dict) -> dict:
+async def generate_session_report(session_id: str) -> Dict[str, Any]:
     """
-    Prepare delivery data for the AI prompt. Include the most useful fields
-    without overwhelming the context window.
-    """
-    if not delivery_data:
-        return {}
-
-    return {
-        "filler_count": delivery_data.get("filler_count", 0),
-        "filler_words_found": delivery_data.get("filler_words_found", {}),
-        "filler_annotations": delivery_data.get("filler_annotations", [])[:5],  # cap at 5
-        "wpm": delivery_data.get("wpm"),
-        "word_count": delivery_data.get("word_count", 0),
-        "pace_assessment": delivery_data.get("pace_assessment", ""),
-        "sentence_count": delivery_data.get("sentence_count", 0),
-        "hedging_phrases": delivery_data.get("hedging_phrases", []),
-        "hedging_count": delivery_data.get("hedging_count", 0),
-        "confidence_markers": delivery_data.get("confidence_markers", {}),
-        "confidence_ratio": delivery_data.get("confidence_ratio", 0),
-        "repetition_flags": delivery_data.get("repetition_flags", []),
-        "vocabulary_richness": delivery_data.get("vocabulary_richness", 0),
-        "structure_score": delivery_data.get("structure_score", 0),
-        "structure_notes": delivery_data.get("structure_notes", ""),
-        "star_signals": delivery_data.get("star_signals", {}),
-        "delivery_score": delivery_data.get("delivery_score", 0),
-    }
-
-
-async def generate_session_report(session_id: str) -> dict:
-    """
-    Use gpt-4o to produce a final session report summary.
+    Generate final narrative summary for the session.
     """
     session = load_session(session_id)
     if not session:
-        return None  # Let the route handle 404
+        return {}
 
-    client = _get_client()
-    system_prompt = _load_prompt("session_report")
-
-    response = await client.chat.completions.create(
-        model=settings.GPT4O_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(session)},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.3,
-    )
-
-    return json.loads(response.choices[0].message.content)
+    provider = get_ai_provider()
+    try:
+        return await provider.generate_session_report(session)
+    except Exception as exc:
+        logger.warning(f"Primary AI provider failed in generate_session_report: {exc}. Using Mock fallback.")
+        return await MockAIProvider().generate_session_report(session)

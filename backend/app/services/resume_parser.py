@@ -1,4 +1,7 @@
-import fitz  # PyMuPDF
+try:
+    import pymupdf as fitz
+except ImportError:
+    import fitz
 import docx
 import os
 
@@ -15,7 +18,7 @@ def parse_resume(file_path: str) -> str:
     elif ext == ".docx":
         return _parse_docx(file_path)
     else:
-        raise ValueError(f"Unsupported file type: {ext}")
+        raise ValueError(f"Unsupported file type: {ext}. Only PDF and DOCX files are supported.")
 
 
 def _parse_pdf(path: str) -> str:

@@ -9,18 +9,30 @@ _PROJECT_ROOT = os.path.dirname(_BACKEND_DIR)
 
 
 class Settings(BaseSettings):
-    # GitHub Models API
+    # AI Provider: 'auto', 'qwen', or 'mock'
+    # 'auto' selects 'qwen' if QWEN_API_KEY is non-empty, otherwise 'mock'
+    AI_PROVIDER: str = "auto"
+
+    # Qwen / DashScope / OpenAI-compatible endpoint
+    QWEN_API_KEY: str = ""
+    QWEN_BASE_URL: str = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+    QWEN_MODEL_NAME: str = "qwen-2.5-72b-instruct"
+
+    # Legacy / Alternative keys (fallback to Qwen if set)
     GITHUB_TOKEN: str = ""
-
-    # GitHub Models endpoint (OpenAI-compatible)
     GITHUB_MODELS_ENDPOINT: str = "https://models.inference.ai.azure.com"
-
-    # Models
     GPT4O_MODEL: str = "gpt-4o"
     GPT4O_MINI_MODEL: str = "gpt-4o-mini"
 
     # CORS
-    ALLOWED_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
+    ALLOWED_ORIGINS: List[str] = [
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+        "http://localhost:3001",
+        "http://localhost:5174",
+    ]
 
     # Data paths
     SESSIONS_DIR: str = os.path.join(_BACKEND_DIR, "data", "sessions")
@@ -33,6 +45,7 @@ class Settings(BaseSettings):
             os.path.join(_BACKEND_DIR, ".env"),
         )
         env_file_encoding = "utf-8"
+        extra = "ignore"
 
 
 settings = Settings()

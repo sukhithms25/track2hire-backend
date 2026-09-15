@@ -16,6 +16,7 @@ class ResumeAnalysisResponse(BaseModel):
     gaps: List[str] = []
     overall_fit_score: float = Field(0.0, ge=0, le=100)
     suggested_focus_areas: List[str] = []
+    ai_provider: Optional[str] = "mock"
 
 
 # ─────────────────────────────────────────────
@@ -36,6 +37,7 @@ class NextQuestionResponse(BaseModel):
     question: str
     question_type: str = ""   # hr, communication, behavioural, technical, situational, motivational
     hint: Optional[str] = None
+    ai_provider: Optional[str] = "mock"
 
 
 class BatchQuestionRequest(BaseModel):
@@ -55,6 +57,7 @@ class BatchQuestionResponse(BaseModel):
     session_id: str
     category: Optional[str] = None
     questions: List[BatchQuestionItem] = []
+    ai_provider: Optional[str] = "mock"
 
 
 # ─────────────────────────────────────────────
@@ -167,6 +170,7 @@ class FeedbackResponse(BaseModel):
     content_score: ContentScore
     delivery_score: DeliveryScore
     improvement_trends: Optional[ImprovementTrends] = None
+    ai_provider: Optional[str] = "mock"
 
 
 # ─────────────────────────────────────────────
@@ -188,6 +192,7 @@ class ReportResponse(BaseModel):
     ai_summary: Dict[str, Any] = {}
     answers: List[Dict[str, Any]] = []
     improvement_trends: Optional[ImprovementTrends] = None
+    ai_provider: Optional[str] = "mock"
 
 
 # ─────────────────────────────────────────────
@@ -200,3 +205,4 @@ class SessionSummary(BaseModel):
     status: str = "active"
     overall_score: Optional[float] = None
     completed_at: Optional[str] = None
+    total_questions: Optional[int] = None
