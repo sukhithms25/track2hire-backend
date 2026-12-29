@@ -9,9 +9,10 @@ confidence ratio. Identifies biggest improvements and regressions.
 from app.services.session_store import list_all_sessions, load_session
 
 
-def compute_improvement_trends(current_session_id: str) -> dict | None:
+def compute_improvement_trends(current_session_id: str, user_id: str | None = None) -> dict | None:
     """
-    Compare the current session's performance against all past sessions.
+    Compare the current session's performance against past sessions.
+    When user_id is provided, only compares sessions owned by that user.
 
     Returns an ImprovementTrends-shaped dict with:
     - sessions_compared: number of past sessions analysed
@@ -20,6 +21,10 @@ def compute_improvement_trends(current_session_id: str) -> dict | None:
     - biggest improvement/regression
     """
     all_sessions = list_all_sessions()
+    if user_id is not None:
+        all_sessions = [
+            s for s in all_sessions if str(s.get("user_id", "")) == str(user_id)
+        ]
 
     # Collect per-answer metrics from ALL sessions (including current)
     all_metrics = []

@@ -52,8 +52,9 @@ async def build_report(session_id: str) -> dict | None:
     within_trends = compute_within_session_trends(session_id) if answers else {}
     session["within_session_trends"] = within_trends
 
-    # Compute cross-session improvement trends
-    improvement_trends = compute_improvement_trends(session_id) if answers else None
+    # Compute cross-session improvement trends (scoped to owner)
+    owner_id = session.get("user_id")
+    improvement_trends = compute_improvement_trends(session_id, user_id=owner_id) if answers else None
     if improvement_trends:
         session["cross_session_trends"] = improvement_trends
 
@@ -91,11 +92,13 @@ async def build_report(session_id: str) -> dict | None:
     return report
 
 
-def list_sessions() -> list:
-    """Return summary info for all sessions."""
+def list_sessions(user_id: str | None = None) -> list:
+    """Return summary info for sessions (scoped to user_id when provided)."""
     sessions = list_all_sessions()
     summaries = []
     for s in sessions:
+        if user_id is not None and str(s.get("user_id", "")) != str(user_id):
+            continue
         summaries.append({
             "session_id": s.get("session_id"),
             "job_role": s.get("job_role"),

@@ -5,6 +5,9 @@ pydantic>=2.7.0
 pydantic-settings>=2.2.0
 python-multipart>=0.0.9
 
+# Auth (shared HS256 JWT with verification service)
+PyJWT>=2.8.0
+
 # GitHub Models / OpenAI SDK
 openai>=1.30.0
 

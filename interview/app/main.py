@@ -1,5 +1,6 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.auth import get_current_user
 from app.routes import resume, interview, feedback, report, sessions
 from app.config import settings
 
@@ -18,12 +19,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Routers
-app.include_router(resume.router, prefix="/api", tags=["Resume"])
-app.include_router(interview.router, prefix="/api", tags=["Interview"])
-app.include_router(feedback.router, prefix="/api", tags=["Feedback"])
-app.include_router(report.router, prefix="/api", tags=["Report"])
-app.include_router(sessions.router, prefix="/api", tags=["Sessions"])
+# Protected API routers (require valid HS256 JWT from Phase 1)
+_auth_deps = [Depends(get_current_user)]
+app.include_router(resume.router, prefix="/api", tags=["Resume"], dependencies=_auth_deps)
+app.include_router(interview.router, prefix="/api", tags=["Interview"], dependencies=_auth_deps)
+app.include_router(feedback.router, prefix="/api", tags=["Feedback"], dependencies=_auth_deps)
+app.include_router(report.router, prefix="/api", tags=["Report"], dependencies=_auth_deps)
+app.include_router(sessions.router, prefix="/api", tags=["Sessions"], dependencies=_auth_deps)
 
 
 @app.get("/")

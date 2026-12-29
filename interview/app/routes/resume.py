@@ -1,4 +1,5 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
+from app.auth import get_current_user
 from app.services.resume_parser import parse_resume
 from app.services.ai_service import analyse_resume
 from app.services.ai_provider import MockAIProvider
@@ -16,6 +17,7 @@ router = APIRouter()
 async def analyse_resume_endpoint(
     file: UploadFile = File(...),
     job_role: str = Form(...),
+    user: dict = Depends(get_current_user),
 ):
     """
     Upload a resume (PDF or DOCX) and receive a structured analysis
@@ -52,6 +54,7 @@ async def analyse_resume_endpoint(
     # 2. SESSION-FIRST INVARIANT: Session is created & persisted BEFORE AI analysis
     initial_session = {
         "session_id": session_id,
+        "user_id": user["id"],
         "job_role": job_role,
         "filename": file.filename,
         "created_at": datetime.utcnow().isoformat(),

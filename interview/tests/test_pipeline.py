@@ -16,6 +16,7 @@ from datetime import datetime
 # Configure environment for testing
 os.environ["AI_PROVIDER"] = "mock"
 os.environ["QWEN_API_KEY"] = ""
+os.environ["JWT_SECRET"] = "test-jwt-secret-key-at-least-32-chars-long"
 
 from app.config import settings
 from app.services.fallback_questions import get_fallback_questions_for_role
@@ -145,10 +146,25 @@ class TestBackendPipeline(unittest.TestCase):
 
 class TestFastAPIRoutes(unittest.TestCase):
     def setUp(self):
+        import jwt
         from fastapi.testclient import TestClient
         from app.main import app
         self.client = TestClient(app)
         self.session_id = f"test_api_{int(datetime.now().timestamp())}"
+        token = jwt.encode(
+            {"id": "student_test_1", "role": "student"},
+            os.environ["JWT_SECRET"],
+            algorithm="HS256",
+        )
+        self.headers = {"Authorization": f"Bearer {token}"}
+
+    def tearDown(self):
+        session_file = os.path.join(settings.SESSIONS_DIR, f"{self.session_id}.json")
+        if os.path.exists(session_file):
+            try:
+                os.remove(session_file)
+            except OSError:
+                pass
 
     def test_health_check(self):
         res = self.client.get("/health")
@@ -159,7 +175,7 @@ class TestFastAPIRoutes(unittest.TestCase):
         # Must reject .doc format
         files = {"file": ("resume.doc", b"dummy content", "application/msword")}
         data = {"job_role": "Backend Engineer"}
-        res = self.client.post("/api/analyse", files=files, data=data)
+        res = self.client.post("/api/analyse", files=files, data=data, headers=self.headers)
         self.assertEqual(res.status_code, 400)
         self.assertIn("Only PDF (.pdf) and Word (.docx)", res.json()["detail"])
 
@@ -167,7 +183,8 @@ class TestFastAPIRoutes(unittest.TestCase):
         # 1. Batch questions
         batch_res = self.client.post(
             "/api/batch-questions",
-            json={"session_id": self.session_id, "category": "technical", "count": 5}
+            json={"session_id": self.session_id, "category": "technical", "count": 5},
+            headers=self.headers,
         )
         self.assertEqual(batch_res.status_code, 200)
         data = batch_res.json()
@@ -177,7 +194,8 @@ class TestFastAPIRoutes(unittest.TestCase):
         # 2. Next question
         next_res = self.client.post(
             "/api/next-question",
-            json={"session_id": self.session_id, "question_number": 2, "preferred_category": "hr"}
+            json={"session_id": self.session_id, "question_number": 2, "preferred_category": "hr"},
+            headers=self.headers,
         )
         self.assertEqual(next_res.status_code, 200)
         self.assertIn("question", next_res.json())
@@ -191,7 +209,8 @@ class TestFastAPIRoutes(unittest.TestCase):
                 "question": "Tell me about yourself.",
                 "transcript": "I am a backend engineer who worked with Python and Docker for 3 years.",
                 "duration_seconds": 20.0
-            }
+            },
+            headers=self.headers,
         )
         self.assertEqual(feed_res.status_code, 200)
         feed_data = feed_res.json()
@@ -201,7 +220,8 @@ class TestFastAPIRoutes(unittest.TestCase):
         # 4. Final report
         rep_res = self.client.post(
             "/api/report",
-            json={"session_id": self.session_id}
+            json={"session_id": self.session_id},
+            headers=self.headers,
         )
         self.assertEqual(rep_res.status_code, 200)
         rep_data = rep_res.json()
@@ -209,7 +229,7 @@ class TestFastAPIRoutes(unittest.TestCase):
         self.assertIn("ai_summary", rep_data)
 
         # 5. List sessions
-        sess_res = self.client.get("/api/sessions")
+        sess_res = self.client.get("/api/sessions", headers=self.headers)
         self.assertEqual(sess_res.status_code, 200)
         self.assertIsInstance(sess_res.json(), list)
 

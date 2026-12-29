@@ -1,23 +1,27 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.auth import assert_session_owner, get_current_user
 from app.models.schemas import FeedbackRequest, FeedbackResponse
 from app.services.content_analyser import analyse_content
 from app.services.delivery_analyser import analyse_delivery
 from app.services.improvement_tracker import compute_improvement_trends
+from app.services.session_store import load_session
 
 router = APIRouter()
 
 
 @router.post("/feedback", response_model=FeedbackResponse)
-async def get_feedback(payload: FeedbackRequest):
+async def get_feedback(
+    payload: FeedbackRequest,
+    user: dict = Depends(get_current_user),
+):
     """
     Score a single answer holistically — content AND delivery together.
-
-    1. Run algorithmic delivery analysis (fillers, hedging, confidence, structure)
-    2. Pass BOTH the transcript AND delivery data to the AI for content scoring
-       so the AI can reference specific delivery issues in its feedback
-    3. Compute improvement trends across sessions
-    4. Return the combined, moment-specific feedback
+    Verifies session ownership when the session already exists.
     """
+    existing = load_session(payload.session_id)
+    if existing:
+        assert_session_owner(existing, user)
+
     # Step 1: Deep delivery analysis (algorithmic — fast, deterministic)
     delivery = analyse_delivery(payload.transcript, payload.duration_seconds)
 
@@ -29,8 +33,8 @@ async def get_feedback(payload: FeedbackRequest):
         delivery_data=delivery,
     )
 
-    # Step 3: Compute improvement trends (cross-session)
-    trends = compute_improvement_trends(payload.session_id)
+    # Step 3: Compute improvement trends (scoped to caller's sessions)
+    trends = compute_improvement_trends(payload.session_id, user_id=user["id"])
 
     return FeedbackResponse(
         session_id=payload.session_id,
