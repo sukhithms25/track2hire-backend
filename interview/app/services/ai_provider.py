@@ -36,7 +36,12 @@ class BaseAIProvider(abc.ABC):
 
     @abc.abstractmethod
     async def generate_batch_questions(
-        self, job_role: str, resume_analysis: Optional[Dict[str, Any]], category: Optional[str], count: int
+        self,
+        job_role: str,
+        resume_analysis: Optional[Dict[str, Any]],
+        category: Optional[str],
+        count: int,
+        evidence: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         pass
 
@@ -49,6 +54,7 @@ class BaseAIProvider(abc.ABC):
         question_number: int,
         delivery_metrics: Optional[Dict[str, Any]],
         preferred_category: Optional[str],
+        evidence: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         pass
 
@@ -101,7 +107,12 @@ class QwenAIProvider(BaseAIProvider):
         return data
 
     async def generate_batch_questions(
-        self, job_role: str, resume_analysis: Optional[Dict[str, Any]], category: Optional[str], count: int
+        self,
+        job_role: str,
+        resume_analysis: Optional[Dict[str, Any]],
+        category: Optional[str],
+        count: int,
+        evidence: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         system_prompt = _load_prompt("generate_batch_questions")
         context = {
@@ -109,6 +120,7 @@ class QwenAIProvider(BaseAIProvider):
             "resume_analysis": resume_analysis or {},
             "category": category,
             "count": count,
+            "verified_evidence": evidence,
         }
         response = await self.client.chat.completions.create(
             model=self.model,
@@ -131,6 +143,7 @@ class QwenAIProvider(BaseAIProvider):
         question_number: int,
         delivery_metrics: Optional[Dict[str, Any]],
         preferred_category: Optional[str],
+        evidence: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         system_prompt = _load_prompt("generate_questions")
         context = {
@@ -140,6 +153,7 @@ class QwenAIProvider(BaseAIProvider):
             "question_number": question_number,
             "last_delivery_metrics": delivery_metrics,
             "preferred_category": preferred_category,
+            "verified_evidence": evidence,
         }
         response = await self.client.chat.completions.create(
             model=self.model,
@@ -243,13 +257,71 @@ class MockAIProvider(BaseAIProvider):
             "ai_provider": "mock",
         }
 
+    def _build_evidence_questions(
+        self, job_role: str, evidence: Optional[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        if not evidence or not isinstance(evidence, dict):
+            return []
+
+        items: List[Dict[str, Any]] = []
+        gh = evidence.get("github") or {}
+        top_repos = gh.get("topRepos") or []
+        if top_repos:
+            repo = top_repos[0]
+            items.append({
+                "question": f"You list {repo} on GitHub — walk me through its architecture, one hard trade-off you made, and how you tested it for a {job_role} role.",
+                "question_type": "technical",
+                "hint": f"Reference specific components, data flow, and measurable results from {repo}.",
+                "difficulty": "medium",
+            })
+
+        skills = evidence.get("skills") or []
+        if skills:
+            skill_pair = ", ".join(skills[:2])
+            items.append({
+                "question": f"Your verified profile highlights {skill_pair}. Tell me about a concrete feature or bug where you applied {skills[0]} end to end.",
+                "question_type": "technical",
+                "hint": "Explain the problem, design choices, and observable outcome.",
+                "difficulty": "easy",
+            })
+
+        resume_ev = evidence.get("resume") or {}
+        gaps = resume_ev.get("gaps") or []
+        if gaps:
+            items.append({
+                "question": f"Your resume analysis flagged {gaps[0]} as a growth area for {job_role}. How would you ramp up on {gaps[0]} in your first 30 days?",
+                "question_type": "situational",
+                "hint": "Outline a concrete learning and validation plan tied to a real deliverable.",
+                "difficulty": "medium",
+            })
+
+        lc = evidence.get("leetcode") or {}
+        if lc.get("totalSolved"):
+            items.append({
+                "question": f"With {lc['totalSolved']} LeetCode problems solved, walk me through your systematic approach when facing an unfamiliar algorithmic problem under time constraints.",
+                "question_type": "technical",
+                "hint": "Cover clarifying constraints, brute-force baseline, optimization, and edge cases.",
+                "difficulty": "hard",
+            })
+
+        return items
+
     async def generate_batch_questions(
-        self, job_role: str, resume_analysis: Optional[Dict[str, Any]], category: Optional[str], count: int
+        self,
+        job_role: str,
+        resume_analysis: Optional[Dict[str, Any]],
+        category: Optional[str],
+        count: int,
+        evidence: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        questions = get_fallback_questions_for_role(job_role, category=category, count=count)
+        ev_questions = self._build_evidence_questions(job_role, evidence)
+        if category:
+            ev_questions = [q for q in ev_questions if q["question_type"] == category]
+        fallback = get_fallback_questions_for_role(job_role, category=category, count=count)
+        merged = (ev_questions + fallback)[:count]
         return {
             "category": category,
-            "questions": questions,
+            "questions": merged,
             "ai_provider": "mock",
         }
 
@@ -261,8 +333,17 @@ class MockAIProvider(BaseAIProvider):
         question_number: int,
         delivery_metrics: Optional[Dict[str, Any]],
         preferred_category: Optional[str],
+        evidence: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        pool = get_fallback_questions_for_role(job_role, category=preferred_category, count=10)
+        ev_questions = self._build_evidence_questions(job_role, evidence)
+        if preferred_category:
+            matching_ev = [q for q in ev_questions if q["question_type"] == preferred_category]
+            if matching_ev:
+                ev_questions = matching_ev
+
+        pool = ev_questions + get_fallback_questions_for_role(
+            job_role, category=preferred_category, count=10
+        )
         # pick a question not already in previous_questions
         selected = None
         for item in pool:

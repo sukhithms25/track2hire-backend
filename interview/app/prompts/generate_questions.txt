@@ -7,6 +7,7 @@ You will receive a JSON object containing:
 - question_number: which question this is in the sequence
 - last_delivery_metrics: optional delivery quality data from the previous answer
 - preferred_category: optional category the candidate wants to practice (hr, communication, technical, behavioural, situational, motivational). If null, mix all categories naturally.
+- verified_evidence: optional JSON from Phase 1 (resume summary/skills/gaps, GitHub top repos & languages, LeetCode stats). When present, ground the question in the student's actual repos, verified skills, or listed claims (e.g. "You list X on GitHub — walk me through how you designed it…"). Only reference observable, verifiable facts. Never claim to detect emotions or personality.
 
 ## Instructions
 1. Generate the NEXT interview question that is:

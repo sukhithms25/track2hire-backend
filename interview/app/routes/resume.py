@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
-from app.auth import get_current_user
+from app.auth import get_bearer_token, get_current_user
+from app.services.p1_client import compact_evidence, fetch_student_evidence
 from app.services.resume_parser import parse_resume
 from app.services.ai_service import analyse_resume
 from app.services.ai_provider import MockAIProvider
@@ -18,6 +19,7 @@ async def analyse_resume_endpoint(
     file: UploadFile = File(...),
     job_role: str = Form(...),
     user: dict = Depends(get_current_user),
+    bearer_token: str = Depends(get_bearer_token),
 ):
     """
     Upload a resume (PDF or DOCX) and receive a structured analysis
@@ -51,7 +53,11 @@ async def analyse_resume_endpoint(
             except OSError:
                 pass
 
-    # 2. SESSION-FIRST INVARIANT: Session is created & persisted BEFORE AI analysis
+    # 2. Fetch Phase 1 student evidence (non-fatal: degrades to None on failure)
+    raw_evidence = await fetch_student_evidence(bearer_token)
+    compact_ev, evidence_highlights = compact_evidence(raw_evidence)
+
+    # 3. SESSION-FIRST INVARIANT: Session is created & persisted BEFORE AI analysis
     initial_session = {
         "session_id": session_id,
         "user_id": user["id"],
@@ -60,20 +66,24 @@ async def analyse_resume_endpoint(
         "created_at": datetime.utcnow().isoformat(),
         "status": "active",
         "resume_preview": resume_text[:400],
+        "evidence": compact_ev,
+        "evidence_highlights": evidence_highlights,
         "questions": [],
         "answers": [],
     }
     save_session(session_id, initial_session)
 
-    # 3. Attempt AI analysis with non-fatal fallback
+    # 4. Attempt AI analysis with non-fatal fallback
     try:
         analysis = await analyse_resume(resume_text, job_role, session_id)
     except Exception as e:
         logger.warning(f"Analysis failed for session {session_id}: {e}. Employing MockAIProvider fallback.")
         analysis = await MockAIProvider().analyse_resume(resume_text, job_role, session_id)
 
-    # Guarantee session_id is stamped
+    # Guarantee session_id and additive evidence metadata are stamped
     analysis["session_id"] = session_id
     analysis["job_role"] = job_role
+    analysis["evidence_used"] = bool(compact_ev)
+    analysis["evidence_highlights"] = evidence_highlights
 
     return analysis

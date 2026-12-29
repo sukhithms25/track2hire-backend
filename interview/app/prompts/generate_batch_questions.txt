@@ -6,6 +6,7 @@ You will receive a JSON object containing:
 - previous_questions: list of questions already asked (DO NOT repeat any)
 - category: the specific question category to generate (hr, communication, technical, behavioural, situational, motivational) — if null, generate a MIX of all categories
 - count: how many questions to generate
+- verified_evidence: optional JSON from Phase 1 (resume summary/skills/gaps, GitHub top repos & languages, LeetCode stats). When present, weave specific questions referencing the student's actual repos, skills, and verified claims (e.g. "You built X on GitHub — walk me through the trade-offs…"). Only reference observable, verifiable facts. Never claim to detect emotions or personality.
 
 ## Category Definitions
 

@@ -81,6 +81,8 @@ async def generate_next_question(
     job_role = session.get("job_role", "Candidate")
     resume_analysis = session.get("resume_analysis")
     previous_questions = session.get("questions", [])
+    evidence = session.get("evidence")
+    evidence_highlights = session.get("evidence_highlights") or []
 
     provider = get_ai_provider()
     try:
@@ -91,6 +93,7 @@ async def generate_next_question(
             question_number=question_number,
             delivery_metrics=delivery_metrics,
             preferred_category=preferred_category,
+            evidence=evidence,
         )
     except Exception as exc:
         logger.warning(f"Primary AI provider failed in generate_next_question: {exc}. Using Mock fallback.")
@@ -101,10 +104,13 @@ async def generate_next_question(
             question_number=question_number,
             delivery_metrics=delivery_metrics,
             preferred_category=preferred_category,
+            evidence=evidence,
         )
 
     result["session_id"] = session_id
     result["question_number"] = question_number
+    result["evidence_used"] = bool(evidence)
+    result["evidence_highlights"] = evidence_highlights
 
     # Append question to session
     session.setdefault("questions", []).append(result.get("question"))
@@ -127,6 +133,8 @@ async def generate_batch_questions(
 
     job_role = session.get("job_role", "Candidate")
     resume_analysis = session.get("resume_analysis")
+    evidence = session.get("evidence")
+    evidence_highlights = session.get("evidence_highlights") or []
 
     provider = get_ai_provider()
     try:
@@ -135,6 +143,7 @@ async def generate_batch_questions(
             resume_analysis=resume_analysis,
             category=category,
             count=count,
+            evidence=evidence,
         )
     except Exception as exc:
         logger.warning(f"Primary AI provider failed in generate_batch_questions: {exc}. Using Mock fallback.")
@@ -143,10 +152,13 @@ async def generate_batch_questions(
             resume_analysis=resume_analysis,
             category=category,
             count=count,
+            evidence=evidence,
         )
 
     result["session_id"] = session_id
     result["category"] = category
+    result["evidence_used"] = bool(evidence)
+    result["evidence_highlights"] = evidence_highlights
 
     # Append all generated questions to the session
     questions_list = result.get("questions", [])

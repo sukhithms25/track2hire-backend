@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Auth (must match verification service JWT_SECRET)
     JWT_SECRET: str = ""
 
+    # Phase 1 Verification API base URL (for student evidence handoff)
+    P1_API_URL: str = "http://localhost:5000/api/v1"
+
     # AI Provider: 'auto', 'qwen', or 'mock'
     # 'auto' selects 'qwen' if QWEN_API_KEY is non-empty, otherwise 'mock'
     AI_PROVIDER: str = "auto"

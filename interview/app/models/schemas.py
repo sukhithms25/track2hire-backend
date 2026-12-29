@@ -17,6 +17,8 @@ class ResumeAnalysisResponse(BaseModel):
     overall_fit_score: float = Field(0.0, ge=0, le=100)
     suggested_focus_areas: List[str] = []
     ai_provider: Optional[str] = "mock"
+    evidence_used: bool = False
+    evidence_highlights: List[str] = []
 
 
 # ─────────────────────────────────────────────
@@ -38,6 +40,8 @@ class NextQuestionResponse(BaseModel):
     question_type: str = ""   # hr, communication, behavioural, technical, situational, motivational
     hint: Optional[str] = None
     ai_provider: Optional[str] = "mock"
+    evidence_used: bool = False
+    evidence_highlights: List[str] = []
 
 
 class BatchQuestionRequest(BaseModel):
@@ -58,6 +62,8 @@ class BatchQuestionResponse(BaseModel):
     category: Optional[str] = None
     questions: List[BatchQuestionItem] = []
     ai_provider: Optional[str] = "mock"
+    evidence_used: bool = False
+    evidence_highlights: List[str] = []
 
 
 # ─────────────────────────────────────────────
