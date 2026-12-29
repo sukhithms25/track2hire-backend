@@ -8,5 +8,6 @@ module.exports = {
   getProgressController: require('./getProgressController'),
   getScoreController: require('./getScoreController'),
   getRecommendationsController: require('./getRecommendationsController'),
-  analyzeResumeController: require('./analyzeResumeController')
+  analyzeResumeController: require('./analyzeResumeController'),
+  getEvidenceController: require('./getEvidenceController')
 };

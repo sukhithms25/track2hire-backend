@@ -207,6 +207,25 @@ router.get('/score', studentControllers.getScoreController);
 
 /**
  * @swagger
+ * /api/v1/student/evidence:
+ *   get:
+ *     summary: Get structured student evidence contract for Phase 2 interview handoff
+ *     description: Aggregates profile, resume analysis, GitHub, LeetCode, employability score, and roadmap progress. Missing sources return null (never 500).
+ *     tags: [Student]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Student evidence payload returned
+ *       401:
+ *         description: Unauthorized — missing or invalid JWT
+ *       404:
+ *         description: Student not found
+ */
+router.get('/evidence', studentControllers.getEvidenceController);
+
+/**
+ * @swagger
  * /api/v1/student/recommendations:
  *   get:
  *     summary: Get tailored learning recommendations

@@ -1,0 +1,42 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  verification:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev"
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./verification:/app
+    env_file:
+      - .env
+    environment:
+      - MONGODB_URI=mongodb://mongo:27017/code_db
+      - PORT=5000
+    depends_on:
+      - mongo
+
+  interview:
+    image: python:3.12-slim
+    working_dir: /app
+    command: sh -c "pip install --no-cache-dir -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./interview:/app
+    env_file:
+      - .env
+    environment:
+      - P1_API_URL=http://verification:5000/api/v1
+    depends_on:
+      - verification
+
+volumes:
+  mongo_data:
