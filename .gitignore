@@ -1,0 +1,38 @@
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Node
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-error.log*
+.next/
+**/.next/
+coverage/
+**/coverage/
+
+# Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+**/.pytest_cache/
+.venv/
+venv/
+env/
+
+# Runtime data & uploads
+interview/data/
+uploads/
+**/uploads/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.log
