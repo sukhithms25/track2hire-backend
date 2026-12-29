@@ -1,3 +1,4 @@
+<<<<<<< merge/stage-1
 # Track2Hire Backend
 
 Unified backend repository combining:
@@ -48,3 +49,6 @@ docker compose up --build
 cd interview
 pytest tests -v
 ```
+=======
+# track2hire-backend
+>>>>>>> main
