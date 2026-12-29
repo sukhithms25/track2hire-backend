@@ -1,50 +1,53 @@
 const { OpenAI } = require('openai');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { getModel, toAIServiceError } = require('../services/ai/getModel');
+const logger = require('../utils/logger');
 
 const isGemini = process.env.AI_PROVIDER === 'gemini';
 
 if (!process.env.OPENAI_API_KEY && !isGemini) {
-  console.warn('Warning: AI_PROVIDER is openai but OPENAI_API_KEY is not set');
+  logger.warn('AI_PROVIDER is openai but OPENAI_API_KEY is not set');
 }
 
 let aiClient;
 
 if (isGemini) {
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || 'dummy');
-  
-  // Create an OpenAI-compatible mock client wrapper
+  // OpenAI-compatible wrapper backed by the shared getModel() helper
   aiClient = {
     chat: {
       completions: {
-        create: async ({ model, messages, response_format }) => {
-          const geminiModel = process.env.AI_MODEL || 'gemini-2.5-flash';
-          const aiModel = genAI.getGenerativeModel({ 
-            model: geminiModel,
-            generationConfig: {
-              responseMimeType: response_format && response_format.type === 'json_object' ? 'application/json' : 'text/plain'
-            }
-          });
+        create: async ({ messages, response_format }) => {
+          try {
+            const generationConfig = {
+              responseMimeType:
+                response_format && response_format.type === 'json_object'
+                  ? 'application/json'
+                  : 'text/plain',
+            };
+            const aiModel = getModel(generationConfig);
 
-          let fullPrompt = '';
-          for (let msg of messages) {
-            fullPrompt += `${msg.role.toUpperCase()}: ${msg.content}\n`;
+            let fullPrompt = '';
+            for (const msg of messages) {
+              fullPrompt += `${msg.role.toUpperCase()}: ${msg.content}\n`;
+            }
+
+            const result = await aiModel.generateContent(fullPrompt);
+            const responseText = result.response.text();
+
+            return {
+              choices: [
+                {
+                  message: {
+                    content: responseText,
+                  },
+                },
+              ],
+            };
+          } catch (error) {
+            throw toAIServiceError(error, 'openai.geminiWrapper');
           }
-          
-          const result = await aiModel.generateContent(fullPrompt);
-          const responseText = result.response.text();
-          
-          return {
-            choices: [
-              {
-                message: {
-                  content: responseText
-                }
-              }
-            ]
-          };
-        }
-      }
-    }
+        },
+      },
+    },
   };
 } else {
   // Use standard OpenAI client

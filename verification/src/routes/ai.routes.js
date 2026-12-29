@@ -1,9 +1,11 @@
 const express = require('express');
+const multer = require('multer');
 const { protect } = require('../middleware/authMiddleware');
 const authorizeRole = require('../middleware/roleMiddleware');
 const aiControllers = require('../controllers/ai');
 
 const router = express.Router();
+const upload = multer({ storage: multer.memoryStorage() });
 
 router.use(protect);
 router.use(authorizeRole('student'));
@@ -28,6 +30,12 @@ router.use(authorizeRole('student'));
  *     responses:
  *       200:
  *         description: AI response
+ *       400:
+ *         description: Missing or invalid message
+ *       401:
+ *         description: Unauthorized — missing or invalid JWT
+ *       503:
+ *         description: AI service temporarily unavailable
  */
 router.post('/chat', aiControllers.chatController);
 
@@ -39,14 +47,26 @@ router.post('/chat', aiControllers.chatController);
  *     tags: [AI]
  *     security:
  *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [goal]
+ *             properties:
+ *               goal: { type: string }
  *     responses:
  *       200:
  *         description: Detailed AI roadmap generated
+ *       400:
+ *         description: Missing or invalid goal
+ *       401:
+ *         description: Unauthorized — missing or invalid JWT
+ *       503:
+ *         description: AI service temporarily unavailable
  */
 router.post('/generate-roadmap', aiControllers.generateRoadmapController);
-
-const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
 
 /**
  * @swagger
@@ -59,6 +79,12 @@ const upload = multer({ storage: multer.memoryStorage() });
  *     responses:
  *       200:
  *         description: Deep insights generated
+ *       400:
+ *         description: Missing or unparseable resume input
+ *       401:
+ *         description: Unauthorized — missing or invalid JWT
+ *       503:
+ *         description: AI service temporarily unavailable
  */
 router.post('/analyze-resume', upload.single('resume'), aiControllers.analyzeResumeController);
 
@@ -73,6 +99,12 @@ router.post('/analyze-resume', upload.single('resume'), aiControllers.analyzeRes
  *     responses:
  *       200:
  *         description: AI-selected resources
+ *       400:
+ *         description: Missing topic or text query parameter
+ *       401:
+ *         description: Unauthorized — missing or invalid JWT
+ *       503:
+ *         description: AI service temporarily unavailable
  */
 router.get('/recommend', aiControllers.recommendResourcesController);
 

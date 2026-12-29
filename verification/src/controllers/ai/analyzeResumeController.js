@@ -2,6 +2,7 @@ const resumeAnalyzerService = require('../../services/ai/resumeAnalyzerService')
 const catchAsync = require('../../utils/catchAsync');
 const AppError = require('../../utils/AppError');
 const ApiResponse = require('../../utils/ApiResponse');
+const logger = require('../../utils/logger');
 const pdfParse = require('pdf-parse');
 
 module.exports = catchAsync(async (req, res, next) => {
@@ -17,17 +18,19 @@ module.exports = catchAsync(async (req, res, next) => {
     }
   }
 
-  // If still no text, use a fallback so it doesn't crash if the frontend sends an empty FormData for now
-  if (!resumeText) {
-    resumeText = "Software Engineer with 3 years of experience in React, Node.js, and MongoDB. Familiar with AWS.";
+  if (!resumeText || typeof resumeText !== 'string' || !resumeText.trim()) {
+    return next(new AppError('Please provide a resume PDF file or resumeText', 400));
   }
 
   try {
-    const analysis = await resumeAnalyzerService.analyzeFullResume(resumeText, req.body.targetRole || "Software Developer");
+    const analysis = await resumeAnalyzerService.analyzeFullResume(
+      resumeText.trim(),
+      req.body.targetRole || 'Software Developer'
+    );
 
     res.status(200).json(new ApiResponse(200, { analysis }, 'Resume analyzed successfully'));
   } catch (error) {
-    console.error(error);
-    return next(new AppError('Deep AI Analysis service is temporarily unavailable.', 503));
+    logger.error(`analyzeResumeController error: ${error.message}`);
+    return next(new AppError('AI service temporarily unavailable', 503));
   }
 });
